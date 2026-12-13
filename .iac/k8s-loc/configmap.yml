@@ -36,6 +36,9 @@ data:
   CLOUDSYNC_API_COCKTAIL_UPDATE_SYNC_SCHEDULED_DAPR_DEADLETTER_LABEL: "cocktail.data.updated-scheduled"
   CLOUDSYNC_API_COCKTAIL_UPDATE_SYNC_SCHEDULED_DAPR_DEADLETTER_TOPIC: "deadletter-topic"
 
+  # Cocktail analytics batch queue consumption is prd-only (Azure Service Bus); no loc Dapr component by design
+  CLOUDSYNC_API_COCKTAIL_ANALYTICS_DAPR_INPUT_BINDING: ""
+
   # --------------------------------------------------------------------------|
   # OAuth2 settings                                                           |
   # --------------------------------------------------------------------------|

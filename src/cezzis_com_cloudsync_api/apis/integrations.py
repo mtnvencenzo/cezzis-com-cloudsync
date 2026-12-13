@@ -11,6 +11,9 @@ from cezzis_com_cloudsync_api.application.behaviors.dapr_app_token_authorization
     dapr_app_token_authorization,
 )
 from cezzis_com_cloudsync_api.application.behaviors.error_handling.problem_details import ProblemDetails
+from cezzis_com_cloudsync_api.application.concerns.analytics.events.cocktail_analytics_recorded_event import (
+    CocktailAnalyticsRecordedEvent,
+)
 from cezzis_com_cloudsync_api.application.concerns.integrations.events.cocktail_updated_scheduled_event import (
     CocktailUpdatedScheduledEvent,
 )
@@ -78,6 +81,27 @@ class IntegrationsRouter(APIRouter):
             },
         )
 
+        cocktail_analytics_binding_name = app_options.cocktail_analytics_dapr_input_binding
+        if cocktail_analytics_binding_name:
+            self.add_api_route(
+                path=f"/{cocktail_analytics_binding_name}",
+                endpoint=self._options_handler,
+                methods=["OPTIONS"],
+                description="Dapr input binding options endpoint",
+                include_in_schema=False,
+            )
+
+            self.add_api_route(
+                path=f"/{cocktail_analytics_binding_name}",
+                endpoint=self.cocktail_analytics_recorded,
+                methods=["POST"],
+                description="Records a batch of cocktail analytics entries (Dapr input binding)",
+                include_in_schema=False,
+                responses={
+                    200: {"description": "Cocktail analytics batch processed successfully"},
+                },
+            )
+
     async def _options_handler(self, _rq: Request) -> JSONResponse:
         """Respond to Dapr input binding OPTIONS probe."""
         return JSONResponse(content={}, status_code=status.HTTP_200_OK)
@@ -141,5 +165,32 @@ class IntegrationsRouter(APIRouter):
                 raise
             else:
                 logger.exception("Error processing cocktail_updated event, invalid body", exc_info=ex)
+
+        return JSONResponse(content={}, status_code=status.HTTP_200_OK)
+
+    @dapr_app_token_authorization
+    async def cocktail_analytics_recorded(self, _rq: Request) -> JSONResponse:
+        """Record a batch of cocktail analytics entries published by the Cocktails API.
+
+        This endpoint is called by Dapr when a message arrives on the analytics
+        input binding. Each entry in the batch is emitted as one structured log
+        record through the OpenTelemetry logging pipeline toward Elastic/Kibana.
+
+        Analytics capture is best-effort: malformed batches are logged and acked
+        (200) so the queue is never blocked by poison messages.
+
+        Args:
+            _rq: The FastAPI request object containing the binding payload.
+
+        Returns:
+            Empty JSON on success.
+        """
+        try:
+            body = await _rq.json()
+            event = CocktailAnalyticsRecordedEvent(raw_payload=body)
+            await self.mediator.send_async(event)
+
+        except Exception as ex:
+            logger.exception("Error processing cocktail analytics batch", exc_info=ex)
 
         return JSONResponse(content={}, status_code=status.HTTP_200_OK)

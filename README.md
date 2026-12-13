@@ -42,6 +42,7 @@ This repo carries AI-assistant configuration: `.github/agent-instructions.md` is
 
 ### Integration
 - **POST** `/{binding-name}` — Dapr input binding endpoint that receives cocktail update events and forwards them to Kafka
+- **POST** `/{analytics-binding-name}` — Dapr input binding endpoint that receives batched cocktail analytics entries (semantic search queries / cocktail detail hits) and emits one OTel log record per entry toward Elastic/Kibana (prd only; the route is registered only when `CLOUDSYNC_API_COCKTAIL_ANALYTICS_DAPR_INPUT_BINDING` is set)
 
 ### Health
 - **GET** `/api/v1/health/liveness` — Liveness probe
