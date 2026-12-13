@@ -31,3 +31,7 @@ spec:
         inbound:
           retry: bindingRetry
           circuitBreaker: bindingCircuitBreaker
+      bindings-cocktail-analytics-queue:
+        inbound:
+          retry: bindingRetry
+          circuitBreaker: bindingCircuitBreaker
