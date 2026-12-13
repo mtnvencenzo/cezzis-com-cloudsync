@@ -1,7 +1,7 @@
 apiVersion: dapr.io/v1alpha1
 kind: Component
 metadata:
-  name: bindings-cocktail-analytics-queue
+  name: bindings-cocktail-analytics-azure-queue
   namespace: cezzis
   labels:
     app.kubernetes.io/part-of: cezzis

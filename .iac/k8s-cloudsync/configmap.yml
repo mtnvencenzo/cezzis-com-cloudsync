@@ -31,7 +31,7 @@ data:
   CLOUDSYNC_API_COCKTAIL_UPDATE_SYNC_SCHEDULED_DAPR_INPUT_BINDING: "bindings-cocktail-updates-azure-scheduled-queue"
 
   # Cocktail analytics batch queue for reading search query / cocktail hit events published from the cocktails api
-  CLOUDSYNC_API_COCKTAIL_ANALYTICS_DAPR_INPUT_BINDING: "bindings-cocktail-analytics-queue"
+  CLOUDSYNC_API_COCKTAIL_ANALYTICS_DAPR_INPUT_BINDING: "bindings-cocktail-analytics-azure-queue"
 
   # Zitadel (prod instance). The audience is the id of the API's Zitadel project; the client id is the docs UI app
   OAUTH_PROVIDER: "zitadel"
