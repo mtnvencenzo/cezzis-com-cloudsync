@@ -173,8 +173,8 @@ class IntegrationsRouter(APIRouter):
         """Record a batch of cocktail analytics entries published by the Cocktails API.
 
         This endpoint is called by Dapr when a message arrives on the analytics
-        input binding. Each entry in the batch is emitted as one structured log
-        record through the OpenTelemetry logging pipeline toward Elastic/Kibana.
+        input binding. Each entry in the batch is emitted as one OpenTelemetry log
+        record carrying the entry fields as structured attributes toward Elastic/Kibana.
 
         Analytics capture is best-effort: malformed batches are logged and acked
         (200) so the queue is never blocked by poison messages.

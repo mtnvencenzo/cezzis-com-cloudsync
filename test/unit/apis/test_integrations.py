@@ -1,6 +1,5 @@
 """Test cases for IntegrationsRouter."""
 
-import json
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -542,10 +541,8 @@ class TestIntegrationsRouterAnalytics:
         assert event.raw_payload == payload
 
     @pytest.mark.anyio
-    async def test_cocktail_analytics_recorded_routes_to_handler_and_logs_entries(self, caplog):
+    async def test_cocktail_analytics_recorded_routes_to_handler_and_logs_entries(self, otel_log_records):
         """Test the inbound analytics route dispatches to the real handler and emits one log record per entry."""
-        import logging
-
         from cezzis_com_cloudsync_api.application.concerns.analytics.events.cocktail_analytics_recorded_event import (
             CocktailAnalyticsRecordedEvent,
             CocktailAnalyticsRecordedEventCommandHandler,
@@ -583,19 +580,13 @@ class TestIntegrationsRouterAnalytics:
             ],
         }
 
-        with caplog.at_level(logging.INFO, logger="cocktail_analytics_recorded_event_command_handler"):
-            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-                response = await client.post(f"/{ANALYTICS_BINDING_NAME}", json=payload)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post(f"/{ANALYTICS_BINDING_NAME}", json=payload)
 
         assert response.status_code == status.HTTP_200_OK
 
-        json_records = [
-            json.loads(record.getMessage())
-            for record in caplog.records
-            if record.name == "cocktail_analytics_recorded_event_command_handler"
-        ]
-        assert len(json_records) == 2
-        assert json_records[0]["event_type"] == "search_query"
-        assert json_records[0]["search_text"] == "mojito"
-        assert json_records[1]["event_type"] == "cocktail_hit"
-        assert json_records[1]["cocktail_id"] == "absinthe-frappe"
+        assert len(otel_log_records) == 2
+        assert otel_log_records[0].log_record.attributes["event_type"] == "search_query"
+        assert otel_log_records[0].log_record.attributes["search_text"] == "mojito"
+        assert otel_log_records[1].log_record.attributes["event_type"] == "cocktail_hit"
+        assert otel_log_records[1].log_record.attributes["cocktail_id"] == "absinthe-frappe"

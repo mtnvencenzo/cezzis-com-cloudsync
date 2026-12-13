@@ -1,12 +1,13 @@
 """Cocktail analytics recorded event for batched search query / cocktail hit entries from the Cocktails API."""
 
-import json
 import logging
 import re
+import time
 from typing import Any
 
 from injector import inject
 from mediatr import GenericQuery, Mediator
+from opentelemetry._logs import SeverityNumber, get_logger
 from pydantic import Field
 
 from cezzis_com_cloudsync_api.application.concerns.integrations.events.integration_event import IIntegrationEvent
@@ -28,18 +29,20 @@ class CocktailAnalyticsRecordedEvent(IIntegrationEvent, GenericQuery[bool]):
 
 @Mediator.handler
 class CocktailAnalyticsRecordedEventCommandHandler:
-    """Handler for CocktailAnalyticsRecordedEvent - emits one structured log record per analytics entry.
+    """Handler for CocktailAnalyticsRecordedEvent - emits one OTel log record per analytics entry.
 
-    Each entry is emitted as a single JSON log record through the existing OpenTelemetry logging
-    pipeline (logger -> OTLP -> Elastic/Kibana). The batch envelope casing is produced by the .NET
-    publisher, so envelope and entry keys are matched case-insensitively and re-emitted with stable
-    snake_case field names.
+    Each entry is emitted as a single OpenTelemetry log record whose fields are carried as log-record
+    attributes (not a JSON body), so Elastic receives structured fields that can be queried and
+    aggregated directly in Kibana. The batch envelope casing is produced by the .NET publisher, so
+    envelope and entry keys are matched case-insensitively and re-emitted with stable snake_case
+    attribute names.
     """
 
     @inject
     def __init__(self) -> None:
         """Initialize the handler."""
         self.logger = logging.getLogger("cocktail_analytics_recorded_event_command_handler")
+        self._otel_logger = get_logger("cocktail_analytics_recorded_event_command_handler")
 
     async def handle(self, event: CocktailAnalyticsRecordedEvent) -> bool:
         """Emit one log record per analytics entry carried by the batch."""
@@ -79,7 +82,13 @@ class CocktailAnalyticsRecordedEventCommandHandler:
         return entries
 
     def _log_entry(self, entry: dict[str, Any]) -> None:
-        """Emit a single analytics entry as one JSON log record with stable snake_case field names."""
+        """Emit a single analytics entry as one OTel log record with stable snake_case attribute names.
+
+        The entry fields are carried as OTel log-record attributes rather than a JSON body so Elastic
+        receives them as structured fields for Kibana dashboards and aggregations. ``None`` values are
+        dropped (dashboards treat absent fields as null) and any non-scalar value is coerced with
+        ``str()`` so it remains a valid OTel attribute value.
+        """
 
         normalized_entry = {_normalize_key(key): value for key, value in entry.items()}
         record = {
@@ -92,4 +101,16 @@ class CocktailAnalyticsRecordedEventCommandHandler:
             "user_id": normalized_entry.get("user_id"),
             "recorded_at": normalized_entry.get("recorded_at"),
         }
-        self.logger.info(json.dumps(record, default=str))
+        attributes = {
+            key: value if isinstance(value, (str, int, float)) else str(value)
+            for key, value in record.items()
+            if value is not None
+        }
+        now_ns = time.time_ns()
+        self._otel_logger.emit(
+            severity_number=SeverityNumber.INFO,
+            severity_text="INFO",
+            timestamp=now_ns,
+            observed_timestamp=now_ns,
+            attributes=attributes,
+        )
