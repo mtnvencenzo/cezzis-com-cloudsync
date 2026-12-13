@@ -34,6 +34,10 @@ src/cezzis_com_cloudsync_api/
 └── infrastructure/    # Dapr client, message bus implementation
 ```
 
+## AI-Assisted Development
+
+This repo carries AI-assistant configuration: `.github/agent-instructions.md` is the canonical, tool-neutral source (with `.github/copilot-instructions.md` symlinked to it), `.clinerules/` holds the Cline rules (always-on + path-conditional) and the policy hooks, and `.github/skills/` holds the SOPs (`add-dapr-component`, `add-availability-test`). See [`.github/README.md`](.github/README.md) for the layout and the hook policy. Enable **Hooks** in Cline's feature settings per workspace to activate the PreToolUse/PostToolUse policy.
+
 ## API Endpoints
 
 ### Integration

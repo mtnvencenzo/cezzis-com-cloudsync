@@ -1,0 +1,1 @@
+../../.clinerules/hooks/PreToolUse

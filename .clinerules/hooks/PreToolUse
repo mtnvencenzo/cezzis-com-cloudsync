@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Cline PreToolUse hook (this repo): walks up from $0 to the repo root (marker:
+# GitVersion.yml) and runs the shared policy hook. Cline invokes this without an
+# extension; it passes the event name as $1.
+set -euo pipefail
+
+dir="$(cd "$(dirname "$0")" && pwd)"
+while [ "$dir" != "/" ]; do
+  if [ -f "$dir/GitVersion.yml" ]; then
+    exec node "$dir/.github/hooks/scripts/policy_hook.mjs" "${1:-PreToolUse}"
+  fi
+  dir="$(dirname "$dir")"
+done
+
+echo "policy_hook: could not locate the repo root (GitVersion.yml) from $0" >&2
+exit 0
