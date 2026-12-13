@@ -51,6 +51,10 @@ class AvailabilityTestCommandHandler:
                 key, value = command.test.authorization_header.split(":", 1)
                 headers[key.strip()] = value.strip()
 
+            # Mark availability probes as bot traffic so they never pollute search analytics
+            if command.test.client_type:
+                headers["X-Client-Type"] = command.test.client_type
+
             response = httpx.get(command.test.url, headers=headers, timeout=10.0)
 
             string_data = response.content.decode("utf-8") if response.content else ""

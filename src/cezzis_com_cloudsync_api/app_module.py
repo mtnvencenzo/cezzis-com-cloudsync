@@ -1,6 +1,9 @@
 from injector import Binder, Injector, Module, provider, singleton
 from mediatr import Mediator
 
+from cezzis_com_cloudsync_api.application.concerns.analytics.events.cocktail_analytics_recorded_event import (
+    CocktailAnalyticsRecordedEventCommandHandler,
+)
 from cezzis_com_cloudsync_api.application.concerns.availability.commands.availability_test_command import (
     AvailabilityTestCommandHandler,
 )
@@ -58,6 +61,9 @@ class AppModule(Module):
         )
         binder.bind(
             CocktailUpdatedScheduledEventCommandHandler, CocktailUpdatedScheduledEventCommandHandler, scope=singleton
+        )
+        binder.bind(
+            CocktailAnalyticsRecordedEventCommandHandler, CocktailAnalyticsRecordedEventCommandHandler, scope=singleton
         )
 
     @provider

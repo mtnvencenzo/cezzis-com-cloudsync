@@ -1,6 +1,5 @@
 """Test cases for IntegrationsRouter."""
 
-import json
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -22,12 +21,14 @@ from cezzis_com_cloudsync_api.application.concerns.integrations.events.cocktail_
 
 BINDING_NAME = "bindings-cocktail-updates-queue"
 SCHEDULED_BINDING_NAME = "bindings-cocktail-updates-scheduled-queue"
+ANALYTICS_BINDING_NAME = "bindings-cocktail-analytics-queue"
 
 
 def _create_app_options(disable_scheduling: bool = False) -> MagicMock:
     app_options = MagicMock()
     app_options.cocktail_update_sync_dapr_input_binding = BINDING_NAME
     app_options.cocktail_update_sync_scheduled_dapr_input_binding = SCHEDULED_BINDING_NAME
+    app_options.cocktail_analytics_dapr_input_binding = ANALYTICS_BINDING_NAME
     app_options.cocktail_update_sync_label = "cocktail-updated"
     app_options.cocktail_update_sync_dapr_binding = "pubsub-cocktail-updates-sync-topic"
     app_options.cocktail_update_sync_topic = "cocktail-updates"
@@ -447,3 +448,145 @@ class TestIntegrationsRouter:
             content_type="application/json",
             raw_payload=True,
         )
+
+
+class TestIntegrationsRouterAnalytics:
+    """Test cases for the cocktail analytics input binding endpoint."""
+
+    def test_init_registers_analytics_post_route(self):
+        """Test that initialization registers POST route for the analytics binding endpoint."""
+        router = _create_router()
+        paths = [r.path for r in router.routes if isinstance(r, APIRoute)]
+        assert f"/{ANALYTICS_BINDING_NAME}" in paths
+
+    def test_init_registers_analytics_options_route(self):
+        """Test that initialization registers OPTIONS route for the analytics binding endpoint."""
+        router = _create_router()
+        methods = []
+        for r in router.routes:
+            if isinstance(r, APIRoute) and r.path == f"/{ANALYTICS_BINDING_NAME}":
+                methods.extend(r.methods or [])
+        assert "OPTIONS" in methods
+
+    def test_init_skips_analytics_routes_when_binding_not_configured(self):
+        """Test that analytics routes are not registered when the binding name is empty (e.g. loc)."""
+        app_options = _create_app_options()
+        app_options.cocktail_analytics_dapr_input_binding = ""
+
+        router = _create_router(app_options=app_options)
+        paths = [r.path for r in router.routes if isinstance(r, APIRoute)]
+        assert f"/{ANALYTICS_BINDING_NAME}" not in paths
+        assert "/" not in paths
+
+    @pytest.mark.anyio
+    @patch(
+        "cezzis_com_cloudsync_api.apis.integrations.dapr_app_token_authorization",
+        lambda func: func,
+    )
+    async def test_cocktail_analytics_recorded_success(self):
+        """Test successful analytics batch recording returns empty JSON."""
+        mediator = MagicMock()
+        mediator.send_async = AsyncMock(return_value=True)
+
+        router = _create_router(mediator=mediator)
+        app = _create_app(router)
+
+        payload = {"batchId": "b1", "publishedAt": "2026-12-13T00:00:00Z", "entries": [{"eventType": "search_query"}]}
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post(f"/{ANALYTICS_BINDING_NAME}", json=payload)
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json() == {}
+        mediator.send_async.assert_called_once()
+
+    @pytest.mark.anyio
+    @patch(
+        "cezzis_com_cloudsync_api.apis.integrations.dapr_app_token_authorization",
+        lambda func: func,
+    )
+    async def test_cocktail_analytics_recorded_malformed_batch_returns_200(self):
+        """Test that a malformed batch (handler raises) still returns 200 (ack)."""
+        mediator = MagicMock()
+        mediator.send_async = AsyncMock(side_effect=RuntimeError("boom"))
+
+        router = _create_router(mediator=mediator)
+        app = _create_app(router)
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post(f"/{ANALYTICS_BINDING_NAME}", json={"entries": "not-a-list"})
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json() == {}
+
+    @pytest.mark.anyio
+    @patch(
+        "cezzis_com_cloudsync_api.apis.integrations.dapr_app_token_authorization",
+        lambda func: func,
+    )
+    async def test_cocktail_analytics_recorded_forwards_raw_payload(self):
+        """Test that the raw batch body is forwarded as the raw payload."""
+        mediator = MagicMock()
+        mediator.send_async = AsyncMock(return_value=True)
+
+        router = _create_router(mediator=mediator)
+        app = _create_app(router)
+
+        payload = {"batchId": "b1", "entries": [{"EventType": "cocktail_hit"}]}
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            await client.post(f"/{ANALYTICS_BINDING_NAME}", json=payload)
+
+        event = mediator.send_async.call_args[0][0]
+        assert event.raw_payload == payload
+
+    @pytest.mark.anyio
+    async def test_cocktail_analytics_recorded_routes_to_handler_and_logs_entries(self, otel_log_records):
+        """Test the inbound analytics route dispatches to the real handler and emits one log record per entry."""
+        from cezzis_com_cloudsync_api.application.concerns.analytics.events.cocktail_analytics_recorded_event import (
+            CocktailAnalyticsRecordedEvent,
+            CocktailAnalyticsRecordedEventCommandHandler,
+        )
+
+        handler = CocktailAnalyticsRecordedEventCommandHandler()
+        mediator = _DispatchingMediator({CocktailAnalyticsRecordedEvent: handler})
+
+        app_options = _create_app_options()
+        router = _create_router(mediator=mediator, app_options=app_options)
+        app = _create_app(router)
+
+        payload = {
+            "BatchId": "b1",
+            "PublishedAt": "2026-12-13T00:00:00Z",
+            "Entries": [
+                {
+                    "EventType": "search_query",
+                    "Locale": "en-US",
+                    "AcceptLanguage": "en-US,en;q=0.9",
+                    "SearchText": "mojito",
+                    "RequestPathQuery": "/search/semantic?q=mojito",
+                    "UserId": None,
+                    "RecordedAt": "2026-12-13T00:00:00Z",
+                },
+                {
+                    "EventType": "cocktail_hit",
+                    "Locale": "en-US",
+                    "AcceptLanguage": "en-US,en;q=0.9",
+                    "CocktailId": "absinthe-frappe",
+                    "RequestPathQuery": "/cocktails/absinthe-frappe",
+                    "UserId": None,
+                    "RecordedAt": "2026-12-13T00:00:01Z",
+                },
+            ],
+        }
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post(f"/{ANALYTICS_BINDING_NAME}", json=payload)
+
+        assert response.status_code == status.HTTP_200_OK
+
+        assert len(otel_log_records) == 2
+        assert otel_log_records[0].log_record.attributes["event_type"] == "search_query"
+        assert otel_log_records[0].log_record.attributes["search_text"] == "mojito"
+        assert otel_log_records[1].log_record.attributes["event_type"] == "cocktail_hit"
+        assert otel_log_records[1].log_record.attributes["cocktail_id"] == "absinthe-frappe"

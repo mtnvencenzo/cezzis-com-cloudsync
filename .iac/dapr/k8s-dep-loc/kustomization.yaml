@@ -5,6 +5,7 @@ resources:
   - resiliency.yaml
   - bindings-cocktail-updates-queue.yaml
   - bindings-cocktail-updates-scheduled-queue.yaml
+  - bindings-cocktail-analytics-queue.yaml
   - pubsub-cocktail-updates-sync-topic.yaml
   - pubsub-cloud-sync-topic.yaml
   - pubsub-sync-deadletter-topic.yaml

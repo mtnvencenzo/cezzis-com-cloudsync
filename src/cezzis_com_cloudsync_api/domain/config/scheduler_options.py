@@ -13,6 +13,7 @@ class AvailabilityTest(BaseSettings):
     authorization_header: str | None = None
     url: str | None = None
     response_string: str | None = None
+    client_type: str | None = None
 
 
 class SchedulerOptions(BaseSettings):
@@ -62,18 +63,21 @@ class SchedulerOptions(BaseSettings):
         """Populates the availability tests list after strings are parsed from env/config."""
 
         if not self.availability_tests:
+            # Availability probes are marked as bot traffic (X-Client-Type) so they never pollute search analytics
             tests = [
                 AvailabilityTest(
                     name="Cocktails API",
                     url=self.cocktails_api_availability_test_url,
                     expected_status_code=200,
                     authorization_header=self.cocktails_api_availability_test_auth_header,
+                    client_type="bot",
                 ),
                 AvailabilityTest(
                     name="Accounts API",
                     url=self.accounts_api_availability_test_url,
                     expected_status_code=200,
                     authorization_header=self.accounts_api_availability_test_auth_header,
+                    client_type="bot",
                 ),
                 AvailabilityTest(
                     name="Cezzis.com",
@@ -81,12 +85,14 @@ class SchedulerOptions(BaseSettings):
                     expected_status_code=200,
                     authorization_header=None,
                     response_string=self.cezzis_com_availability_test_response_string,
+                    client_type="bot",
                 ),
                 AvailabilityTest(
                     name="AISearch API",
                     url=self.aisearch_availability_test_url,
                     expected_status_code=200,
                     authorization_header=self.aisearch_availability_test_auth_header,
+                    client_type="bot",
                 ),
             ]
             self.availability_tests = tests

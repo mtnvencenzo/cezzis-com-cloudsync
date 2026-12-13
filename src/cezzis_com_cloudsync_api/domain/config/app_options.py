@@ -68,6 +68,11 @@ class AppOptions(BaseSettings):
         default="", validation_alias="CLOUDSYNC_API_COCKTAIL_UPDATE_SYNC_SCHEDULED_DAPR_DEADLETTER_TOPIC"
     )
 
+    # Cocktail analytics batch queue for reading search query / cocktail hit events published from the Cocktails API
+    cocktail_analytics_dapr_input_binding: str = Field(
+        default="", validation_alias="CLOUDSYNC_API_COCKTAIL_ANALYTICS_DAPR_INPUT_BINDING"
+    )
+
 
 _logger: logging.Logger = logging.getLogger("app_options")
 
@@ -132,6 +137,11 @@ def get_app_options() -> AppOptions:
                 _logger.warning(
                     "CLOUDSYNC_API_COCKTAIL_UPDATE_SYNC_SCHEDULED_DAPR_DEADLETTER_TOPIC environment variable is not configured"
                 )
+
+        if not _app_options.cocktail_analytics_dapr_input_binding:
+            _logger.warning(
+                "CLOUDSYNC_API_COCKTAIL_ANALYTICS_DAPR_INPUT_BINDING environment variable is not configured"
+            )
 
         _logger.info("Application options loaded successfully.")
 
