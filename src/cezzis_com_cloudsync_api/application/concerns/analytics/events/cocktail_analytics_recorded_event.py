@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import time
+from datetime import datetime, timezone
 from typing import Any
 
 from injector import inject
@@ -50,6 +51,28 @@ def _unwrap_cloud_event(payload: dict[str, Any]) -> dict[str, Any]:
         current = json.loads(data) if isinstance(data, str) else data
 
     return current if isinstance(current, dict) else payload
+
+
+def _recorded_at_nanoseconds(value: Any) -> int:
+    """Parse an entry's recorded_at wire value (ISO 8601, e.g. 2026-12-13T00:00:00Z) into OTel nanoseconds.
+
+    The .NET publisher stamps RecordedAt at capture time; using it as the log record's timestamp keeps
+    Elastic's @timestamp aligned with when events actually happened rather than when CloudSync processed
+    them (queue delays would otherwise smear events across the processing window). Naive timestamps are
+    assumed UTC; anything missing or unparseable falls back to the current time.
+    """
+    if isinstance(value, str) and value:
+        try:
+            parsed = datetime.fromisoformat(value)
+        except ValueError:
+            parsed = None
+        if parsed is not None:
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            nanos = int(parsed.timestamp() * 1_000_000_000)
+            if nanos > 0:
+                return nanos
+    return time.time_ns()
 
 
 class CocktailAnalyticsRecordedEvent(IIntegrationEvent, GenericQuery[bool]):
@@ -144,11 +167,10 @@ class CocktailAnalyticsRecordedEventCommandHandler:
             for key, value in record.items()
             if value is not None
         }
-        now_ns = time.time_ns()
         self._otel_logger.emit(
             severity_number=SeverityNumber.INFO,
             severity_text="INFO",
-            timestamp=now_ns,
-            observed_timestamp=now_ns,
+            timestamp=_recorded_at_nanoseconds(normalized_entry.get("recorded_at")),
+            observed_timestamp=time.time_ns(),
             attributes=attributes,
         )

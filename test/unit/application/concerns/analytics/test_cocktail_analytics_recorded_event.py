@@ -2,6 +2,7 @@
 
 import json
 import logging
+import time
 from typing import Any
 
 import pytest
@@ -260,3 +261,78 @@ class TestCocktailAnalyticsRecordedEventCommandHandler:
         assert info_records[0].getMessage() == "Cocktail analytics batch processed successfully"
         assert info_records[0].entries_emitted == 1
         assert info_records[0].entries_dropped == 1
+
+    @pytest.mark.anyio
+    async def test_handle_uses_entry_recorded_at_as_log_timestamp(self, otel_log_records):
+        """Test that the OTel log record timestamp is the entry's recorded_at (event time), not processing time."""
+        handler = CocktailAnalyticsRecordedEventCommandHandler()
+        payload = {
+            "batchId": "b1",
+            "entries": [
+                {
+                    "eventType": "search_query",
+                    "searchText": "mojito",
+                    "recordedAt": "2026-12-13T00:00:00Z",
+                }
+            ],
+        }
+        event = CocktailAnalyticsRecordedEvent(raw_payload=payload)
+
+        result = await handler.handle(event)
+
+        assert result is True
+        assert len(otel_log_records) == 1
+        # 2026-12-13T00:00:00Z in epoch nanoseconds
+        assert otel_log_records[0].log_record.timestamp == 1797120000000000000
+        # The observed timestamp remains the (now) processing time, not the event time
+        assert otel_log_records[0].log_record.observed_timestamp >= 1797120000000000000
+
+    @pytest.mark.anyio
+    async def test_handle_normalises_offset_recorded_at_to_instant(self, otel_log_records):
+        """Test that a recorded_at with a non-UTC offset resolves to the same instant as its UTC form."""
+        handler = CocktailAnalyticsRecordedEventCommandHandler()
+        payload = {
+            "batchId": "b1",
+            "entries": [
+                {"eventType": "search_query", "searchText": "mojito", "recordedAt": "2026-12-13T02:00:00+02:00"}
+            ],
+        }
+        event = CocktailAnalyticsRecordedEvent(raw_payload=payload)
+
+        result = await handler.handle(event)
+
+        assert result is True
+        assert otel_log_records[0].log_record.timestamp == 1797120000000000000
+
+    @pytest.mark.anyio
+    async def test_handle_falls_back_to_now_when_recorded_at_missing(self, otel_log_records):
+        """Test that an entry without recorded_at still gets a plausible processing-time timestamp."""
+        handler = CocktailAnalyticsRecordedEventCommandHandler()
+        event = CocktailAnalyticsRecordedEvent(
+            raw_payload={"batchId": "b1", "entries": [{"eventType": "search_query"}]}
+        )
+
+        before_ns = time.time_ns()
+        result = await handler.handle(event)
+        after_ns = time.time_ns()
+
+        assert result is True
+        assert before_ns <= otel_log_records[0].log_record.timestamp <= after_ns
+
+    @pytest.mark.anyio
+    async def test_handle_falls_back_to_now_when_recorded_at_unparseable(self, otel_log_records):
+        """Test that a malformed recorded_at falls back to the current time rather than dropping the entry."""
+        handler = CocktailAnalyticsRecordedEventCommandHandler()
+        payload = {
+            "batchId": "b1",
+            "entries": [{"eventType": "search_query", "searchText": "mojito", "recordedAt": "not-a-timestamp"}],
+        }
+        event = CocktailAnalyticsRecordedEvent(raw_payload=payload)
+
+        before_ns = time.time_ns()
+        result = await handler.handle(event)
+        after_ns = time.time_ns()
+
+        assert result is True
+        assert len(otel_log_records) == 1
+        assert before_ns <= otel_log_records[0].log_record.timestamp <= after_ns
