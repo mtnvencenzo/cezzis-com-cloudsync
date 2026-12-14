@@ -8,5 +8,5 @@ resources:
   - deployment.yml
 images:
   - name: acrveceusgloshared001.azurecr.io/cezziscomcloudsyncapi
-    newTag: 0.0.37
+    newTag: 0.0.38
     newName: acrveceusgloshared001.azurecr.io/cezziscomcloudsyncapi
