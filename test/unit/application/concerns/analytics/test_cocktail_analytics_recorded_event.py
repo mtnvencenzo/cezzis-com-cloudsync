@@ -1,6 +1,8 @@
 """Test cases for CocktailAnalyticsRecordedEvent and CocktailAnalyticsRecordedEventCommandHandler."""
 
+import json
 import logging
+from typing import Any
 
 import pytest
 
@@ -37,6 +39,20 @@ def _pascal_case_batch() -> dict:
                 "RecordedAt": "2026-12-13T00:00:01Z",
             },
         ],
+    }
+
+
+def _cloud_event_envelope(data: Any) -> dict:
+    """A Dapr CloudEvent envelope as delivered to an app route by the sidecar."""
+    return {
+        "id": "67d3f6a1-0000-0000-0000-000000000001",
+        "source": "cezzis-com-cocktails-api",
+        "specversion": "1.0",
+        "type": "com.cezzis.cocktails.analytics.recorded",
+        "datacontenttype": "application/json",
+        "data": data,
+        "topic": "cocktails-analytics",
+        "pubsubname": "cezzis-com-cloudsync-api-cloudsync",
     }
 
 
@@ -171,3 +187,57 @@ class TestCocktailAnalyticsRecordedEventCommandHandler:
 
         warning_records = [record for record in caplog.records if record.levelno == logging.WARNING]
         assert len(warning_records) == 1
+
+    @pytest.mark.anyio
+    async def test_handle_cloud_event_wrapped_batch(self, otel_log_records):
+        """Test that a Dapr CloudEvent-wrapped batch (object data) is unwrapped and processed."""
+        handler = CocktailAnalyticsRecordedEventCommandHandler()
+        event = CocktailAnalyticsRecordedEvent(raw_payload=_cloud_event_envelope(_pascal_case_batch()))
+
+        result = await handler.handle(event)
+
+        assert result is True
+        assert len(otel_log_records) == 2
+        assert otel_log_records[0].log_record.attributes["event_type"] == "search_query"
+        assert otel_log_records[1].log_record.attributes["event_type"] == "cocktail_hit"
+
+    @pytest.mark.anyio
+    async def test_handle_cloud_event_wrapped_with_json_string_data(self, otel_log_records):
+        """Test that a CloudEvent whose data field is a JSON-encoded string is unwrapped and processed."""
+        handler = CocktailAnalyticsRecordedEventCommandHandler()
+        payload = {
+            "batchId": "b1",
+            "publishedAt": "2026-12-13T00:00:00Z",
+            "entries": [
+                {
+                    "eventType": "search_query",
+                    "locale": "en-US",
+                    "searchText": "mojito",
+                    "recordedAt": "2026-12-13T00:00:00Z",
+                }
+            ],
+        }
+        event = CocktailAnalyticsRecordedEvent(raw_payload=_cloud_event_envelope(json.dumps(payload)))
+
+        result = await handler.handle(event)
+
+        assert result is True
+        assert len(otel_log_records) == 1
+        assert otel_log_records[0].log_record.attributes["event_type"] == "search_query"
+        assert otel_log_records[0].log_record.attributes["search_text"] == "mojito"
+
+    @pytest.mark.anyio
+    async def test_handle_double_wrapped_cloud_event(self, otel_log_records):
+        """Test that nested CloudEvent envelopes are unwrapped down to the batch carrying entries."""
+        handler = CocktailAnalyticsRecordedEventCommandHandler()
+        inner = _cloud_event_envelope(
+            {"batchId": "b1", "entries": [{"eventType": "search_query", "searchText": "mojito"}]}
+        )
+        outer = _cloud_event_envelope(inner)
+        event = CocktailAnalyticsRecordedEvent(raw_payload=outer)
+
+        result = await handler.handle(event)
+
+        assert result is True
+        assert len(otel_log_records) == 1
+        assert otel_log_records[0].log_record.attributes["search_text"] == "mojito"

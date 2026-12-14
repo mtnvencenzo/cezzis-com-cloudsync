@@ -1,5 +1,6 @@
 """Cocktail analytics recorded event for batched search query / cocktail hit entries from the Cocktails API."""
 
+import json
 import logging
 import re
 import time
@@ -21,6 +22,36 @@ def _normalize_key(key: Any) -> str:
     return _CAMEL_BOUNDARY.sub("_", str(key)).lower()
 
 
+# Upper bound on how many CloudEvent envelopes will be peeled off a payload so a
+# pathological payload cannot cause unbounded work.
+_MAX_CLOUD_EVENT_DEPTH = 4
+
+
+def _unwrap_cloud_event(payload: dict[str, Any]) -> dict[str, Any]:
+    """Peel Dapr CloudEvent envelopes off an incoming payload.
+
+    Every message Dapr publishes through a pubsub component is wrapped in a CloudEvent
+    envelope (``specversion``/``type``/``data``/...), so the batch envelope produced by the
+    .NET Cocktails API reaches this service nested under ``data`` rather than at the top
+    level. The unwrap is bounded and stops at the first payload carrying ``entries``, so
+    unwrapped (raw) deliveries keep working unchanged. A ``data`` field that is a
+    JSON-encoded string is decoded before further unwrapping.
+    """
+    current: Any = payload
+    for _ in range(_MAX_CLOUD_EVENT_DEPTH):
+        if not isinstance(current, dict):
+            break
+        normalized = {_normalize_key(key): value for key, value in current.items()}
+        if "entries" in normalized:
+            break
+        data = normalized.get("data")
+        if data is None:
+            break
+        current = json.loads(data) if isinstance(data, str) else data
+
+    return current if isinstance(current, dict) else payload
+
+
 class CocktailAnalyticsRecordedEvent(IIntegrationEvent, GenericQuery[bool]):
     """Event triggered when a batch of cocktail analytics entries arrives from the Cocktails API."""
 
@@ -33,8 +64,9 @@ class CocktailAnalyticsRecordedEventCommandHandler:
 
     Each entry is emitted as a single OpenTelemetry log record whose fields are carried as log-record
     attributes (not a JSON body), so Elastic receives structured fields that can be queried and
-    aggregated directly in Kibana. The batch envelope casing is produced by the .NET publisher, so
-    envelope and entry keys are matched case-insensitively and re-emitted with stable snake_case
+    aggregated directly in Kibana. The batch envelope produced by the .NET publisher arrives
+    wrapped in a Dapr CloudEvent envelope, so the handler peels the wrapping and matches
+    envelope and entry keys case-insensitively, re-emitting them with stable snake_case
     attribute names.
     """
 
@@ -67,12 +99,13 @@ class CocktailAnalyticsRecordedEventCommandHandler:
 
     @staticmethod
     def _extract_entries(raw_payload: dict[str, Any]) -> list[Any]:
-        """Pull the entries list out of the batch envelope, tolerating any casing of the envelope keys."""
+        """Pull the entries list out of the batch envelope, tolerating any casing of the envelope keys and any CloudEvent wrapping."""
 
         if not isinstance(raw_payload, dict):
             raise ValueError("Cocktail analytics batch payload must be a JSON object")
 
-        normalized_payload = {_normalize_key(key): value for key, value in raw_payload.items()}
+        batch = _unwrap_cloud_event(raw_payload)
+        normalized_payload = {_normalize_key(key): value for key, value in batch.items()}
         entries = normalized_payload.get("entries")
         if entries is None:
             raise ValueError("Cocktail analytics batch payload is missing the 'entries' collection")
