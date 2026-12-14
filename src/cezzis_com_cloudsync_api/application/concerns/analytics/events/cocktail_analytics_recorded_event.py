@@ -95,6 +95,11 @@ class CocktailAnalyticsRecordedEventCommandHandler:
         if malformed_count:
             self.logger.warning("Dropped %d malformed entry/entries from cocktail analytics batch", malformed_count)
 
+        self.logger.info(
+            "Cocktail analytics batch processed successfully",
+            extra={"entries_emitted": len(entries) - malformed_count, "entries_dropped": malformed_count},
+        )
+
         return True
 
     @staticmethod

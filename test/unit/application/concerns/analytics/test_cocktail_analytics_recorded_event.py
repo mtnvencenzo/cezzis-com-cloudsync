@@ -241,3 +241,22 @@ class TestCocktailAnalyticsRecordedEventCommandHandler:
         assert result is True
         assert len(otel_log_records) == 1
         assert otel_log_records[0].log_record.attributes["search_text"] == "mojito"
+
+    @pytest.mark.anyio
+    async def test_handle_logs_success_with_structured_counts(self, caplog, otel_log_records):
+        """Test that a successful run logs exactly one INFO record whose counts are structured properties, not message text."""
+        handler = CocktailAnalyticsRecordedEventCommandHandler()
+        event = CocktailAnalyticsRecordedEvent(
+            raw_payload={"batchId": "b1", "entries": [{"eventType": "search_query"}, "not-a-dict"]}
+        )
+
+        with caplog.at_level(logging.INFO, logger=HANDLER_LOGGER):
+            result = await handler.handle(event)
+
+        assert result is True
+
+        info_records = [record for record in caplog.records if record.levelno == logging.INFO]
+        assert len(info_records) == 1
+        assert info_records[0].getMessage() == "Cocktail analytics batch processed successfully"
+        assert info_records[0].entries_emitted == 1
+        assert info_records[0].entries_dropped == 1
