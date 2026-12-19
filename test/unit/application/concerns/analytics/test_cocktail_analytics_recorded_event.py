@@ -25,7 +25,9 @@ def _pascal_case_batch() -> dict:
                 "EventType": "search_query",
                 "Locale": "en-US",
                 "AcceptLanguage": "en-US,en;q=0.9",
+                "UserAgent": "Mozilla/5.0 (compatible; Googlebot/2.1)",
                 "SearchText": "mojito",
+                "ResultCount": 0,
                 "RequestPathQuery": "/search/semantic?q=mojito",
                 "UserId": None,
                 "RecordedAt": "2026-12-13T00:00:00Z",
@@ -34,6 +36,7 @@ def _pascal_case_batch() -> dict:
                 "EventType": "cocktail_hit",
                 "Locale": "en-US",
                 "AcceptLanguage": "en-US,en;q=0.9",
+                "UserAgent": "curl/8.5.0",
                 "CocktailId": "absinthe-frappe",
                 "RequestPathQuery": "/cocktails/absinthe-frappe",
                 "UserId": None,
@@ -97,7 +100,9 @@ class TestCocktailAnalyticsRecordedEventCommandHandler:
         assert search_attributes["event_type"] == "search_query"
         assert search_attributes["locale"] == "en-US"
         assert search_attributes["accept_language"] == "en-US,en;q=0.9"
+        assert search_attributes["user_agent"] == "Mozilla/5.0 (compatible; Googlebot/2.1)"
         assert search_attributes["search_text"] == "mojito"
+        assert search_attributes["result_count"] == 0  # zero is a real value, not dropped like None
         assert "cocktail_id" not in search_attributes  # None values are dropped
         assert search_attributes["request_path_query"] == "/search/semantic?q=mojito"
         assert "user_id" not in search_attributes
@@ -105,6 +110,8 @@ class TestCocktailAnalyticsRecordedEventCommandHandler:
 
         hit_attributes = otel_log_records[1].log_record.attributes
         assert hit_attributes["event_type"] == "cocktail_hit"
+        assert hit_attributes["user_agent"] == "curl/8.5.0"
+        assert "result_count" not in hit_attributes
         assert "search_text" not in hit_attributes
         assert hit_attributes["cocktail_id"] == "absinthe-frappe"
 
